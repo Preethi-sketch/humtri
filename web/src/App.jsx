@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import Logo from './components/Logo';
 import AuthForm from './components/AuthForm';
 import TaskExplorer from './components/TaskExplorer';
+import TaskWorkspace from './components/TaskWorkspace';
 import { supabase } from './lib/supabaseClient';
 
 const CATEGORIES = [
@@ -84,6 +85,7 @@ export default function App() {
   const [sessionUser, setSessionUser] = useState(null);
   const [userProfile, setUserProfile] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
+  const [lastStartedTask, setLastStartedTask] = useState(null);
 
   const [loadingStats, setLoadingStats] = useState(true);
   const [availableCount, setAvailableCount] = useState(0);
@@ -228,6 +230,7 @@ export default function App() {
     await supabase.auth.signOut();
     setSessionUser(null);
     setUserProfile(null);
+    setLastStartedTask(null);
   }
 
   return (
@@ -289,7 +292,19 @@ export default function App() {
 
             <div style={{ marginTop: '1.5rem' }}>
               <h2 style={{ color: 'var(--color-navy)' }}>Available Tasks</h2>
-              <TaskExplorer sessionUser={sessionUser} userProfile={userProfile} />
+              <TaskExplorer
+                sessionUser={sessionUser}
+                userProfile={userProfile}
+                onTaskStarted={(task) => setLastStartedTask(task)}
+              />
+            </div>
+
+            <div style={{ marginTop: '2rem' }}>
+              <h2 style={{ color: 'var(--color-navy)' }}>My Task Workspace & Earnings</h2>
+              <TaskWorkspace
+                sessionUser={sessionUser}
+                activeTaskFromExplorer={lastStartedTask}
+              />
             </div>
           </div>
         </main>
