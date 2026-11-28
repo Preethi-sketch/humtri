@@ -3,6 +3,7 @@ import Logo from './components/Logo';
 import AuthForm from './components/AuthForm';
 import TaskExplorer from './components/TaskExplorer';
 import TaskWorkspace from './components/TaskWorkspace';
+import AdminPanel from './components/AdminPanel';
 import { supabase } from './lib/supabaseClient';
 
 const CATEGORIES = [
@@ -306,6 +307,8 @@ export default function App() {
                 activeTaskFromExplorer={lastStartedTask}
               />
             </div>
+
+            <AdminPanel sessionUser={sessionUser} />
           </div>
         </main>
       ) : (
