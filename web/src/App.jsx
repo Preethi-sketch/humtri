@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import Logo from './components/Logo';
 import AuthForm from './components/AuthForm';
+import TaskExplorer from './components/TaskExplorer';
 import { supabase } from './lib/supabaseClient';
 
 const CATEGORIES = [
@@ -89,7 +90,6 @@ export default function App() {
   const [addedTodayCount, setAddedTodayCount] = useState(0);
   const [countriesCount, setCountriesCount] = useState(0);
   const [providersCount, setProvidersCount] = useState(0);
-  const [latestTasks, setLatestTasks] = useState([]);
   const [statsError, setStatsError] = useState('');
 
   async function fetchUserProfile(userId) {
@@ -161,7 +161,6 @@ export default function App() {
           todayRes,
           providersRes,
           countriesRes,
-          latestTasksRes,
         ] = await Promise.all([
           supabase
             .from('tasks')
@@ -181,12 +180,6 @@ export default function App() {
             .from('task_country_eligibility')
             .select('country_code')
             .eq('eligibility_status', 'Country Eligible'),
-          supabase
-            .from('tasks')
-            .select('id, title, description, payment_amount, payment_currency, payment_type, published_at, status')
-            .eq('status', 'Available')
-            .order('published_at', { ascending: false })
-            .limit(6),
         ]);
 
         if (!isMounted) return;
@@ -195,8 +188,7 @@ export default function App() {
           availableRes.error ||
           todayRes.error ||
           providersRes.error ||
-          countriesRes.error ||
-          latestTasksRes.error;
+          countriesRes.error;
 
         if (firstError) {
           setStatsError('Unable to load live database statistics right now.');
@@ -204,7 +196,6 @@ export default function App() {
           setAddedTodayCount(0);
           setProvidersCount(0);
           setCountriesCount(0);
-          setLatestTasks([]);
         } else {
           const uniqueCountries = new Set(
             (countriesRes.data || []).map((row) => row.country_code).filter(Boolean)
@@ -214,7 +205,6 @@ export default function App() {
           setAddedTodayCount(todayRes.count ?? 0);
           setProvidersCount(providersRes.count ?? 0);
           setCountriesCount(uniqueCountries.size);
-          setLatestTasks(latestTasksRes.data || []);
         }
       } catch {
         if (isMounted) {
@@ -296,6 +286,11 @@ export default function App() {
                 </div>
               </div>
             </div>
+
+            <div style={{ marginTop: '1.5rem' }}>
+              <h2 style={{ color: 'var(--color-navy)' }}>Available Tasks</h2>
+              <TaskExplorer sessionUser={sessionUser} userProfile={userProfile} />
+            </div>
           </div>
         </main>
       ) : (
@@ -340,10 +335,12 @@ export default function App() {
           {/* Sign Up / Login Section */}
           <section id="auth-section" className="to-section to-surface">
             <div className="to-container">
-              <AuthForm onAuthSuccess={(user) => {
-                setSessionUser(user);
-                fetchUserProfile(user.id);
-              }} />
+              <AuthForm
+                onAuthSuccess={(user) => {
+                  setSessionUser(user);
+                  fetchUserProfile(user.id);
+                }}
+              />
             </div>
           </section>
 
@@ -390,29 +387,7 @@ export default function App() {
           <section id="latest-tasks" className="to-section to-surface">
             <div className="to-container">
               <h2 style={{ color: 'var(--color-navy)', marginTop: 0 }}>Latest Available Tasks</h2>
-              {loadingStats ? (
-                <p className="to-muted">Checking verified tasks in database...</p>
-              ) : availableCount === 0 || latestTasks.length === 0 ? (
-                <div className="to-card">
-                  <strong>No verified tasks are currently listed.</strong>
-                  <p className="to-muted" style={{ margin: '0.4rem 0 0' }}>
-                    TaskOrbit only displays genuine, verified opportunities from real database records—no placeholder or simulated tasks are shown.
-                  </p>
-                </div>
-              ) : (
-                <div className="to-grid-3">
-                  {latestTasks.map((task) => (
-                    <article key={task.id} className="to-card">
-                      <span className="to-badge-green">{task.status}</span>
-                      <h3 style={{ margin: '0.75rem 0 0.35rem', color: 'var(--color-navy)' }}>{task.title}</h3>
-                      <p className="to-muted" style={{ margin: '0 0 0.75rem' }}>{task.description}</p>
-                      <strong>
-                        {task.payment_currency} {Number(task.payment_amount).toFixed(2)} ({task.payment_type})
-                      </strong>
-                    </article>
-                  ))}
-                </div>
-              )}
+              <TaskExplorer sessionUser={sessionUser} userProfile={userProfile} />
             </div>
           </section>
 
