@@ -138,7 +138,7 @@ export default function AdminPanel({ sessionUser }) {
     <div className="to-card" style={{ marginTop: '2rem' }}>
       <span className="to-badge-teal">Admin Access Verified</span>
       <h2 style={{ margin: '0.65rem 0 0.25rem', color: 'var(--color-navy)' }}>
-        TaskOrbit Admin Quality & Operations Panel
+        Humtri Admin Quality & Operations Panel
       </h2>
       <p className="to-muted" style={{ marginTop: 0 }}>
         Protected by <code>public.is_admin()</code>, <code>admin_users</code>, and Row Level Security.
@@ -279,7 +279,7 @@ export default function AdminPanel({ sessionUser }) {
             <thead>
               <tr>
                 <th>Gross</th>
-                <th>5% Fee</th>
+                <th>15% Fee</th>
                 <th>Net</th>
                 <th>Status</th>
               </tr>

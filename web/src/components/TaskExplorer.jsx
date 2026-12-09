@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
+import {
+  MIN_HOURLY_PAYOUT_USD,
+  getEffectiveHourlyPayoutUsd,
+  meetsMinimumHourlyPayout,
+} from '../config/pricing';
 
 const LOCATION_OPTIONS = [
   'All Locations',
@@ -44,14 +49,29 @@ function hasExplicitWorldwide(task) {
   return (task.task_country_eligibility || []).some((r) => r.worldwide_explicit === true);
 }
 
-function getEffectiveHourlyRate(task) {
-  if (task.payment_type === 'hourly') {
-    return Number(task.payment_amount) || 0;
+function getProviderBadgeLabel(task) {
+  const isExternal =
+    task.source_type === 'external' || task.task_providers?.provider_type === 'external';
+  if (isExternal) {
+    return `External Provider: ${task.task_providers?.name || 'Partner'}`;
   }
-  if (task.estimated_hourly_rate !== null && task.estimated_hourly_rate !== undefined) {
-    return Number(task.estimated_hourly_rate) || 0;
-  }
-  return null;
+  return 'Humtri Direct';
+}
+
+function ShortAssignmentBlock({ task }) {
+  if (!task.assignment_prompt) return null;
+
+  return (
+    <div className="short-assignment-box" style={{ margin: '0.75rem 0' }}>
+      <strong>Short Assignment ({task.assignment_minutes || 10} mins)</strong>
+      <p style={{ margin: '0.35rem 0 0' }}>{task.assignment_prompt}</p>
+      {task.assignment_rubric && (
+        <small style={{ display: 'block', marginTop: '0.35rem' }}>
+          Evaluation checklist: {task.assignment_rubric}
+        </small>
+      )}
+    </div>
+  );
 }
 
 export default function TaskExplorer({ sessionUser, userProfile, onTaskStarted }) {
@@ -99,6 +119,7 @@ export default function TaskExplorer({ sessionUser, userProfile, onTaskStarted }
           task_providers (
             id,
             name,
+            provider_type,
             website_url,
             verification_status,
             is_blocked
@@ -115,7 +136,7 @@ export default function TaskExplorer({ sessionUser, userProfile, onTaskStarted }
             legal_restrictions_notes
           )
         `)
-        .in('status', ['Available', 'Limited availability'])
+        .in('status', ['Available', 'Limited availability', 'open'])
         .order('published_at', { ascending: false });
 
       if (!isMounted) return;
@@ -141,6 +162,10 @@ export default function TaskExplorer({ sessionUser, userProfile, onTaskStarted }
     const q = searchQuery.trim().toLowerCase();
 
     const matched = tasks.filter((task) => {
+      if (!meetsMinimumHourlyPayout(task, MIN_HOURLY_PAYOUT_USD)) {
+        return false;
+      }
+
       if (q) {
         const haystack = `${task.title || ''} ${task.description || ''} ${(task.required_skills || []).join(' ')} ${task.task_providers?.name || ''}`.toLowerCase();
         if (!haystack.includes(q)) return false;
@@ -158,8 +183,8 @@ export default function TaskExplorer({ sessionUser, userProfile, onTaskStarted }
       }
 
       if (aboveTwentyHourly) {
-        const rate = getEffectiveHourlyRate(task);
-        if (rate === null || rate <= 20) return false;
+        const rate = getEffectiveHourlyPayoutUsd(task);
+        if (rate === null || rate <= MIN_HOURLY_PAYOUT_USD) return false;
       }
 
       const expText = (task.experience_requirements || '').toLowerCase();
@@ -184,9 +209,6 @@ export default function TaskExplorer({ sessionUser, userProfile, onTaskStarted }
         return false;
       }
 
-      if (flexibleHours && task.payment_type === 'fixed' && !task.deadline) {
-        // flexible hours allowed unless strict deadline conflicts
-      }
       if (flexibleHours && task.onboarding_notes?.toLowerCase().includes('fixed schedule')) {
         return false;
       }
@@ -248,7 +270,7 @@ export default function TaskExplorer({ sessionUser, userProfile, onTaskStarted }
       return;
     }
 
-    if (!['Available', 'Limited availability'].includes(task.status)) {
+    if (!['Available', 'Limited availability', 'open'].includes(task.status)) {
       setActionError(`This task is currently "${task.status}" and cannot be started.`);
       return;
     }
@@ -357,8 +379,12 @@ export default function TaskExplorer({ sessionUser, userProfile, onTaskStarted }
   if (selectedTask) {
     const userCountry = userProfile?.country_of_residence || 'Not set';
     const countryLabel = getCountryEligibilityLabel(selectedTask, userCountry);
-    const estHourly = getEffectiveHourlyRate(selectedTask);
+    const estHourly = getEffectiveHourlyPayoutUsd(selectedTask);
     const eligibilityRows = selectedTask.task_country_eligibility || [];
+    const providerBadge = getProviderBadgeLabel(selectedTask);
+    const isExternalTask =
+      selectedTask.source_type === 'external' ||
+      selectedTask.task_providers?.provider_type === 'external';
 
     return (
       <div className="to-card">
@@ -377,6 +403,7 @@ export default function TaskExplorer({ sessionUser, userProfile, onTaskStarted }
 
         <div style={{ marginTop: '1rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
           <span className="to-badge-green">{selectedTask.status}</span>
+          <span className="to-badge-teal">{providerBadge}</span>
           <span className="to-badge-teal">
             {selectedTask.task_providers?.verification_status || 'Under Review'}
           </span>
@@ -395,10 +422,12 @@ export default function TaskExplorer({ sessionUser, userProfile, onTaskStarted }
 
         <h2 style={{ margin: '0.75rem 0 0.25rem', color: 'var(--color-navy)' }}>{selectedTask.title}</h2>
         <p className="to-muted" style={{ marginTop: 0 }}>
-          Provider: <strong>{selectedTask.task_providers?.name || 'Verified Source'}</strong>
+          Provider: <strong>{selectedTask.task_providers?.name || 'Humtri Direct'}</strong>
         </p>
 
         <p>{selectedTask.description}</p>
+
+        <ShortAssignmentBlock task={selectedTask} />
 
         <div className="to-card to-surface" style={{ margin: '1rem 0' }}>
           <h3 style={{ margin: '0 0 0.4rem', color: 'var(--color-navy)' }}>What You Need to Do</h3>
@@ -407,15 +436,15 @@ export default function TaskExplorer({ sessionUser, userProfile, onTaskStarted }
 
         <div className="to-meta-grid">
           <div>
-            <div className="to-muted">Payment Amount & Type</div>
+            <div className="to-muted">Payment Amount &amp; Type</div>
             <strong>
               {selectedTask.payment_currency} {Number(selectedTask.payment_amount).toFixed(2)} ({selectedTask.payment_type})
             </strong>
             {estHourly !== null && (
               <div className="to-muted" style={{ fontSize: '0.84rem' }}>
                 {selectedTask.payment_type === 'hourly'
-                  ? `Hourly rate: ${selectedTask.payment_currency} ${estHourly.toFixed(2)}/hr`
-                  : `Estimated hourly equivalent: ${selectedTask.payment_currency} ${estHourly.toFixed(2)}/hr`}
+                  ? `Rate: $${estHourly.toFixed(2)}/hr USD (Min $${MIN_HOURLY_PAYOUT_USD}/hr)`
+                  : `Est. hourly rate: $${estHourly.toFixed(2)}/hr USD`}
               </div>
             )}
           </div>
@@ -424,14 +453,14 @@ export default function TaskExplorer({ sessionUser, userProfile, onTaskStarted }
             <strong>{selectedTask.payment_frequency || 'Per approved task'}</strong>
           </div>
           <div>
-            <div className="to-muted">Estimated Time & Difficulty</div>
+            <div className="to-muted">Estimated Time &amp; Difficulty</div>
             <strong>
               {selectedTask.estimated_minutes ? `${selectedTask.estimated_minutes} mins` : 'Not specified'} ·{' '}
               {selectedTask.experience_requirements || 'Not specified'}
             </strong>
           </div>
           <div>
-            <div className="to-muted">Available Slots & Deadline</div>
+            <div className="to-muted">Available Slots &amp; Deadline</div>
             <strong>
               {selectedTask.available_positions ?? 'Not specified'} slots ·{' '}
               {selectedTask.deadline ? new Date(selectedTask.deadline).toLocaleDateString() : 'No fixed deadline'}
@@ -450,7 +479,7 @@ export default function TaskExplorer({ sessionUser, userProfile, onTaskStarted }
         </div>
 
         <div className="to-card" style={{ margin: '1rem 0' }}>
-          <h3 style={{ margin: '0 0 0.5rem', color: 'var(--color-navy)' }}>Country & Work Eligibility Details</h3>
+          <h3 style={{ margin: '0 0 0.5rem', color: 'var(--color-navy)' }}>Country &amp; Work Eligibility Details</h3>
           <p className="to-muted" style={{ margin: '0 0 0.5rem' }}>
             Excluded countries: {(selectedTask.excluded_countries || []).join(', ') || 'None listed'}
           </p>
@@ -486,9 +515,21 @@ export default function TaskExplorer({ sessionUser, userProfile, onTaskStarted }
         )}
 
         <div className="to-actions" style={{ marginTop: '1rem' }}>
-          <button type="button" className="to-btn-primary" onClick={() => handleStartTask(selectedTask)}>
-            Start This Task
-          </button>
+          {isExternalTask && selectedTask.external_task_url ? (
+            <a
+              href={selectedTask.external_task_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="to-btn-primary"
+              onClick={() => handleStartTask(selectedTask)}
+            >
+              Complete Assignment &amp; Open External Task
+            </a>
+          ) : (
+            <button type="button" className="to-btn-primary" onClick={() => handleStartTask(selectedTask)}>
+              {selectedTask.assignment_prompt ? 'Start Short Assignment' : 'Start This Task'}
+            </button>
+          )}
           <button type="button" className="to-btn-accent" onClick={() => handleSaveTask(selectedTask)}>
             Save Task
           </button>
@@ -559,7 +600,7 @@ export default function TaskExplorer({ sessionUser, userProfile, onTaskStarted }
           </div>
 
           <div className="to-form-group" style={{ marginBottom: 0 }}>
-            <label htmlFor="to-location">Location & Eligibility</label>
+            <label htmlFor="to-location">Location &amp; Eligibility</label>
             <select
               id="to-location"
               className="to-select"
@@ -633,7 +674,7 @@ export default function TaskExplorer({ sessionUser, userProfile, onTaskStarted }
         </div>
 
         <div className="to-muted" style={{ fontSize: '0.88rem' }}>
-          Showing <strong>{filteredTasks.length}</strong> matching task(s). Eligibility labels are informational and not a legal guarantee; users must comply with local tax and legal rules.
+          Showing <strong>{filteredTasks.length}</strong> matching task(s) (minimum ${MIN_HOURLY_PAYOUT_USD}/hr USD). Eligibility labels are informational and not a legal guarantee; users must comply with local tax and legal rules.
         </div>
       </div>
 
@@ -641,54 +682,89 @@ export default function TaskExplorer({ sessionUser, userProfile, onTaskStarted }
         <div className="to-card">
           <strong>No matching verified tasks found.</strong>
           <p className="to-muted" style={{ margin: '0.35rem 0 0' }}>
-            Try clearing one or more filters, or check back as new verified tasks are added to the database.
+            Minimum payout is ${MIN_HOURLY_PAYOUT_USD}/hr USD. Try clearing one or more filters, or check back as new verified tasks are added to the database.
           </p>
         </div>
       ) : (
-        <div className="to-grid-3">
+        <div className="to-grid-3 tasks-grid">
           {filteredTasks.map((task) => {
             const label = getCountryEligibilityLabel(
               task,
               locationFilter !== 'All Locations' ? locationFilter : userProfile?.country_of_residence
             );
-            const rate = getEffectiveHourlyRate(task);
+            const rate = getEffectiveHourlyPayoutUsd(task);
+            const providerBadge = getProviderBadgeLabel(task);
+            const isExternalTask =
+              task.source_type === 'external' || task.task_providers?.provider_type === 'external';
 
             return (
-              <article key={task.id} className="to-card">
-                <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+              <article key={task.id} className="to-card task-card">
+                <div className="task-header" style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span className="badge to-badge-teal">{providerBadge}</span>
                   <span className="to-badge-green">{task.status}</span>
                   <span className="to-badge-warn">{label}</span>
+                  <h3 style={{ width: '100%', margin: '0.55rem 0 0', color: 'var(--color-navy)' }}>
+                    {task.title}
+                  </h3>
                 </div>
 
-                <h3 style={{ margin: '0.7rem 0 0.25rem', color: 'var(--color-navy)' }}>{task.title}</h3>
-                <p className="to-muted" style={{ margin: '0 0 0.5rem', fontSize: '0.9rem' }}>
-                  {task.task_providers?.name || 'Verified Source'}
-                </p>
-                <p className="to-muted" style={{ margin: '0 0 0.75rem' }}>{task.description}</p>
+                <p className="to-muted" style={{ margin: '0.5rem 0 0.75rem' }}>{task.description}</p>
 
-                <div style={{ marginBottom: '0.85rem' }}>
-                  <strong>
-                    {task.payment_currency} {Number(task.payment_amount).toFixed(2)} ({task.payment_type})
-                  </strong>
-                  {rate !== null && task.payment_type !== 'hourly' && (
-                    <div className="to-muted" style={{ fontSize: '0.82rem' }}>
-                      Est. hourly equivalent: {task.payment_currency} {rate.toFixed(2)}/hr
-                    </div>
-                  )}
+                <ShortAssignmentBlock task={task} />
+
+                <div className="task-footer" style={{ marginTop: '0.75rem' }}>
+                  <div style={{ marginBottom: '0.6rem' }}>
+                    <strong>
+                      {task.payment_currency} {Number(task.payment_amount).toFixed(2)} ({task.payment_type})
+                      {task.estimated_minutes ? ` · ${task.estimated_minutes} mins` : ''}
+                    </strong>
+                    {rate !== null && task.payment_type !== 'hourly' && (
+                      <div className="to-muted" style={{ fontSize: '0.82rem' }}>
+                        Est. hourly rate: ${rate.toFixed(2)}/hr USD
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="to-btn-primary"
+                      onClick={() => {
+                        setSelectedTaskId(task.id);
+                        setShowReportBox(false);
+                        setActionNotice('');
+                        setActionError('');
+                      }}
+                    >
+                      View Task Details
+                    </button>
+
+                    {isExternalTask && task.external_task_url ? (
+                      <a
+                        href={task.external_task_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="to-btn-secondary"
+                        onClick={() => handleStartTask(task)}
+                      >
+                        Complete Assignment &amp; Open External Task
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        className="to-btn-secondary"
+                        onClick={() => {
+                          setSelectedTaskId(task.id);
+                          setShowReportBox(false);
+                          setActionNotice('');
+                          setActionError('');
+                        }}
+                      >
+                        Start Short Assignment
+                      </button>
+                    )}
+                  </div>
                 </div>
-
-                <button
-                  type="button"
-                  className="to-btn-primary"
-                  onClick={() => {
-                    setSelectedTaskId(task.id);
-                    setShowReportBox(false);
-                    setActionNotice('');
-                    setActionError('');
-                  }}
-                >
-                  View Task Details
-                </button>
               </article>
             );
           })}

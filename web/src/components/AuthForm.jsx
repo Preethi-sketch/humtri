@@ -1,5 +1,11 @@
 import { useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
+import {
+  PLATFORM_NAME,
+  MIN_HOURLY_RATE_USD,
+  USER_ROLES,
+  ROLE_LABELS,
+} from '../config/pricing';
 
 const COUNTRIES = [
   'India',
@@ -16,8 +22,11 @@ const COUNTRIES = [
   'Other',
 ];
 
-export default function AuthForm({ onAuthSuccess }) {
+export default function AuthForm({ onAuthSuccess, defaultRole = USER_ROLES.SEEKER }) {
   const [mode, setMode] = useState('signup'); // 'signup' | 'signin'
+  const [role, setRole] = useState(
+    defaultRole === USER_ROLES.PROVIDER ? USER_ROLES.PROVIDER : USER_ROLES.SEEKER
+  );
   const [fullName, setFullName] = useState('');
   const [countryOfResidence, setCountryOfResidence] = useState('India');
   const [locationTimezone, setLocationTimezone] = useState(
@@ -37,7 +46,7 @@ export default function AuthForm({ onAuthSuccess }) {
     setNoticeMsg('');
 
     if (!ageEligible) {
-      setErrorMsg('Please confirm age eligibility before creating a free account.');
+      setErrorMsg(`Please confirm age eligibility before creating a free ${PLATFORM_NAME} account.`);
       return;
     }
 
@@ -48,6 +57,8 @@ export default function AuthForm({ onAuthSuccess }) {
         password,
         options: {
           data: {
+            role,
+            account_type: role,
             full_name: fullName.trim(),
             country_of_residence: countryOfResidence,
             location_timezone: locationTimezone.trim() || 'UTC',
@@ -65,7 +76,7 @@ export default function AuthForm({ onAuthSuccess }) {
         onAuthSuccess?.(data.user);
       } else {
         setNoticeMsg(
-          'Account created! Please check your inbox and verify your email address before expecting a full logged-in session.'
+          `Account created as ${ROLE_LABELS[role]} on ${PLATFORM_NAME}! Please check your inbox and verify your email address before expecting a full logged-in session.`
         );
       }
     } catch {
@@ -108,10 +119,15 @@ export default function AuthForm({ onAuthSuccess }) {
     setSubmitting(true);
 
     try {
+      const redirectUrl =
+        mode === 'signup'
+          ? `${window.location.origin}?role=${encodeURIComponent(role)}`
+          : window.location.origin;
+
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: window.location.origin,
+          redirectTo: redirectUrl,
         },
       });
 
@@ -128,13 +144,19 @@ export default function AuthForm({ onAuthSuccess }) {
   return (
     <div className="to-card" style={{ maxWidth: '520px', margin: '0 auto' }}>
       <h2 style={{ marginTop: 0, color: 'var(--color-navy)' }}>
-        {mode === 'signup' ? 'Create Your Free TaskOrbit Account' : 'Sign In to TaskOrbit'}
+        {mode === 'signup'
+          ? `Create Your Free ${PLATFORM_NAME} Account`
+          : `Sign In to ${PLATFORM_NAME}`}
       </h2>
       <p className="to-muted" style={{ marginTop: '-0.25rem', marginBottom: '1rem' }}>
-        No resume, CV, interview, or recruitment test required.
+        {mode === 'signup'
+          ? role === USER_ROLES.PROVIDER
+            ? `Task Provider sign-up: pair tasks with brief unpaid short assignments and a $${MIN_HOURLY_RATE_USD}/hr USD paid task floor.`
+            : `Task Seeker sign-up: start with brief unpaid short assignments and earn at least $${MIN_HOURLY_RATE_USD}/hr USD on paid tasks.`
+          : `No resume, CV, interview, or recruitment test required on ${PLATFORM_NAME}.`}
       </p>
 
-      <div className="to-tabs" role="tablist">
+      <div className="to-tabs" role="tablist" aria-label="Authentication mode">
         <button
           type="button"
           className={`to-tab ${mode === 'signup' ? 'to-tab-active' : ''}`}
@@ -158,6 +180,33 @@ export default function AuthForm({ onAuthSuccess }) {
           Sign In
         </button>
       </div>
+
+      {mode === 'signup' && (
+        <div
+          className="to-form-group"
+          role="group"
+          aria-label="Choose sign-up role"
+          style={{ marginTop: '0.85rem' }}
+        >
+          <label>Sign Up As</label>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+            <button
+              type="button"
+              className={role === USER_ROLES.SEEKER ? 'to-btn-primary' : 'to-btn-secondary'}
+              onClick={() => setRole(USER_ROLES.SEEKER)}
+            >
+              Task Seeker
+            </button>
+            <button
+              type="button"
+              className={role === USER_ROLES.PROVIDER ? 'to-btn-primary' : 'to-btn-secondary'}
+              onClick={() => setRole(USER_ROLES.PROVIDER)}
+            >
+              Task Provider
+            </button>
+          </div>
+        </div>
+      )}
 
       <form onSubmit={mode === 'signup' ? handleSignUp : handleSignIn}>
         {mode === 'signup' && (
@@ -241,7 +290,9 @@ export default function AuthForm({ onAuthSuccess }) {
               onChange={(e) => setAgeEligible(e.target.checked)}
               required
             />
-            <span>I confirm I meet the minimum age eligibility requirement to use TaskOrbit.</span>
+            <span>
+              I confirm I meet the minimum age eligibility requirement to use {PLATFORM_NAME} as a {ROLE_LABELS[role]}.
+            </span>
           </label>
         )}
 
@@ -249,8 +300,8 @@ export default function AuthForm({ onAuthSuccess }) {
           {submitting
             ? 'Please wait...'
             : mode === 'signup'
-              ? 'Create Free Account'
-              : 'Sign In'}
+              ? `Create ${ROLE_LABELS[role]} Account`
+              : `Sign In to ${PLATFORM_NAME}`}
         </button>
       </form>
 
@@ -262,7 +313,9 @@ export default function AuthForm({ onAuthSuccess }) {
           onClick={handleGoogleSignIn}
           disabled={submitting}
         >
-          Continue with Google
+          {mode === 'signup'
+            ? `Continue with Google as ${ROLE_LABELS[role]}`
+            : 'Continue with Google'}
         </button>
       </div>
 

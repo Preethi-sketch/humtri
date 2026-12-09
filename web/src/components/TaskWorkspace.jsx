@@ -218,7 +218,7 @@ export default function TaskWorkspace({ sessionUser, activeTaskFromExplorer }) {
       setNotice(
         isDraft
           ? 'Draft saved safely to task_submissions.'
-          : 'Work submitted! Payouts and the 5% platform fee are verified and calculated on the server side.'
+          : 'Work submitted! Payouts and the 15% platform fee are verified and calculated on the server side.'
       );
       await loadWorkspaceData();
     } catch (err) {
@@ -401,7 +401,7 @@ export default function TaskWorkspace({ sessionUser, activeTaskFromExplorer }) {
       <div className="to-card">
         <h3 style={{ marginTop: 0, color: 'var(--color-navy)' }}>3. Earnings Ledger</h3>
         <p className="to-muted" style={{ marginTop: 0 }}>
-          No minimum withdrawal amount applies. Gross pay, the <strong>5% platform fee</strong>, net earnings, and <code>paid</code> status are calculated and verified on the server/database side—never marked paid in browser code. Live gateway payouts (Razorpay, PayPal, Wise, Stripe Connect) require account setup and verified server webhooks.
+          No minimum withdrawal amount applies. Gross pay, the <strong>15% platform fee</strong>, net earnings, and <code>paid</code> status are calculated and verified on the server/database side—never marked paid in browser code. Live gateway payouts (Razorpay, PayPal, Wise, Stripe Connect) require account setup and verified server webhooks.
         </p>
 
         {transactions.length === 0 ? (
@@ -413,7 +413,7 @@ export default function TaskWorkspace({ sessionUser, activeTaskFromExplorer }) {
                 <tr>
                   <th>Status</th>
                   <th>Gross Amount</th>
-                  <th>5% Platform Fee</th>
+                  <th>15% Platform Fee</th>
                   <th>Net Earnings</th>
                   <th>Currency</th>
                 </tr>
